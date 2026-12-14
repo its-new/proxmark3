@@ -5384,7 +5384,15 @@ void __attribute__((noreturn)) AppMain(void) {
             * All standalone mod "main loop" should be the RunMod() function.
             */
             allow_send_wtx = false;
+#ifdef PM5
+            // Like a command (see above), a standalone mode needs the full 288 MHz clock
+            // and the FPGA clock, which the power-save idle parks while nothing runs.
+            pm5_power_boost();
+#endif
             RunMod();
+#ifdef PM5
+            pm5_power_unboost();
+#endif
             allow_send_wtx = true;
         }
 #ifdef PM5
