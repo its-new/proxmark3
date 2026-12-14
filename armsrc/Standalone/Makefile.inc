@@ -16,6 +16,11 @@
 # Generic standalone Mode injection of source code
 #-----------------------------------------------------------------------------
 
+# Extra source files a mode needs besides its own <mode name in lowercase>.c
+# Used by the mode's own block below and by ULTRAMULTI. Modes needing none have no entry.
+STANDALONE_EXTRA_SRC_LF_NEXID = lfnexwatch.c
+STANDALONE_EXTRA_SRC_HF_COLIN = vtsend.c frozen.c nprintf.c
+
 SRC_STANDALONE = placeholder.c
 # WITH_STANDALONE_LF_SKELETON
 ifneq (,$(findstring WITH_STANDALONE_LF_SKELETON,$(APP_CFLAGS)))
@@ -59,7 +64,7 @@ ifneq (,$(findstring WITH_STANDALONE_LF_NEDAP_SIM,$(APP_CFLAGS)))
 endif
 # WITH_STANDALONE_LF_NEXID
 ifneq (,$(findstring WITH_STANDALONE_LF_NEXID,$(APP_CFLAGS)))
-    SRC_STANDALONE = lf_nexid.c lfnexwatch.c
+    SRC_STANDALONE = lf_nexid.c $(STANDALONE_EXTRA_SRC_LF_NEXID)
 endif
 # WITH_STANDALONE_LF_SAMYRUN
 ifneq (,$(findstring WITH_STANDALONE_LF_SAMYRUN,$(APP_CFLAGS)))
@@ -111,7 +116,7 @@ ifneq (,$(findstring WITH_STANDALONE_HF_CARDHOPPER,$(APP_CFLAGS)))
 endif
 # WITH_STANDALONE_HF_COLIN
 ifneq (,$(findstring WITH_STANDALONE_HF_COLIN,$(APP_CFLAGS)))
-    SRC_STANDALONE = vtsend.c hf_colin.c frozen.c nprintf.c
+    SRC_STANDALONE = hf_colin.c $(STANDALONE_EXTRA_SRC_HF_COLIN)
 endif
 # WITH_STANDALONE_HF_CRAFTBYTE
 ifneq (,$(findstring WITH_STANDALONE_HF_CRAFTBYTE,$(APP_CFLAGS)))
@@ -184,4 +189,31 @@ endif
 
 ifneq (,$(findstring WITH_STANDALONE_DANKARMULTI,$(APP_CFLAGS)))
     SRC_STANDALONE = dankarmulti.c
+endif
+# WITH_STANDALONE_ULTRAMULTI
+# Builds in every mode of STANDALONE_MODES (Makefile.hal) except STANDALONE_ULTRAMULTI_IGNORE
+# and the modes this platform cannot support. A mode added to or removed from
+# STANDALONE_MODES is picked up here with no change to this block.
+# Each mode's RunMod/ModInfo are renamed per object in armsrc/Makefile.
+ifneq (,$(findstring WITH_STANDALONE_ULTRAMULTI,$(APP_CFLAGS)))
+    # When built from the top level Makefile, Makefile.hal was read there, not here
+    ifeq (,$(STANDALONE_MODES))
+        include Standalone/Makefile.hal
+    endif
+    ULTRAMULTI_MODES := $(filter-out $(STANDALONE_ULTRAMULTI_IGNORE),$(STANDALONE_MODES))
+    ifeq (,$(findstring WITH_FLASH,$(APP_CFLAGS)))
+        ULTRAMULTI_MODES := $(filter-out $(STANDALONE_MODES_REQ_FLASH),$(ULTRAMULTI_MODES))
+    endif
+    ifeq (,$(findstring WITH_SMARTCARD,$(APP_CFLAGS)))
+        ULTRAMULTI_MODES := $(filter-out $(STANDALONE_MODES_REQ_SMARTCARD),$(ULTRAMULTI_MODES))
+    endif
+    ifeq (,$(findstring WITH_FPC_USART_HOST,$(APP_CFLAGS)))
+        ULTRAMULTI_MODES := $(filter-out $(STANDALONE_MODES_REQ_BT),$(ULTRAMULTI_MODES))
+    endif
+    ifeq (,$(findstring PM5,$(APP_CFLAGS)))
+        ULTRAMULTI_MODES := $(filter-out $(STANDALONE_MODES_REQ_PM5),$(ULTRAMULTI_MODES))
+    endif
+    ULTRAMULTI_MODE_SRC := $(addsuffix .c,$(shell echo $(ULTRAMULTI_MODES) | tr 'A-Z' 'a-z'))
+    ULTRAMULTI_EXTRA_SRC := $(sort $(foreach m,$(ULTRAMULTI_MODES),$(STANDALONE_EXTRA_SRC_$(m))))
+    SRC_STANDALONE = ultramulti.c $(ULTRAMULTI_MODE_SRC) $(ULTRAMULTI_EXTRA_SRC)
 endif

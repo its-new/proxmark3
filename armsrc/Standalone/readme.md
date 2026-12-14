@@ -12,6 +12,7 @@
   - [Naming your standalone mode](#naming-your-standalone-mode)
   - [Update MAKEFILE.HAL](#update-makefilehal)
   - [Update MAKEFILE.INC](#update-makefileinc)
+  - [ULTRAMULTI](#ultramulti)
   - [Adding identification string of your mode](#adding-identification-string-of-your-mode)
   - [Compiling your standalone mode](#compiling-your-standalone-mode)
   - [Submitting your code](#submitting-your-code)
@@ -19,7 +20,7 @@
 
 Standalone modes run directly on the Proxmark3 device without a connected host computer.
 See [Developing Standalone Modes](#developing-standalone-modes) for how to build your own.
-> Only one (1) mode can be compiled into the firmware at a time (except via [DANKARMULTI](../../doc/standalone/dankarmulti.md)).
+> Only one (1) mode can be compiled into the firmware at a time (except via [DANKARMULTI](../../doc/standalone/dankarmulti.md), or [ULTRAMULTI](../../doc/standalone/ultramulti.md) on PM5).
 
 
 ## Individual Mode Documentation 
@@ -78,10 +79,11 @@ As such the information inside may be false or hallucinated.
 
 ### Multi-Mode Loader
 
-| Mode ID | Document | Description |
-|---------|----------|-------------|
-| DANKARMULTI | [Dankarmulti Loader](../../doc/standalone/dankarmulti.md) | Combine multiple standalone modes into one firmware image |
+| Mode ID | Document | Description | Hardware |
+|---------|----------|-------------|----------|
+| DANKARMULTI | [Dankarmulti Loader](../../doc/standalone/dankarmulti.md) | Combine multiple standalone modes into one firmware image | |
 | GDB_GATEWAY | [GDB Gateway](../../doc/standalone/gdb_gateway.md) | Read-only GDB server over USB CDC | PM5 |
+| ULTRAMULTI | [UltraMulti Loader](../../doc/standalone/ultramulti.md) | All standalone modes in one image, choose one from the client | PM5 |
 
 # Developing Standalone Modes
 This contains functionality for different StandAlone modes. The fullimage will be built given the correct compiler flags used. Build targets for these files are contained in `Makefile.inc` and `Makefile.hal`
@@ -89,7 +91,7 @@ This contains functionality for different StandAlone modes. The fullimage will b
 If you want to implement a new standalone mode, you need to implement the methods provided in `standalone.h`.
 Have a look at the skeleton standalone mode, in the file `lf_skeleton.c`.
 
-As it is now, you can only have one standalone mode installed at the time unless you use the dankarmulti mode (see `dankarmulti.c` on how to use it).
+As it is now, you can only have one standalone mode installed at the time unless you use the dankarmulti mode (see `dankarmulti.c` on how to use it), or ULTRAMULTI on PM5, which builds in all of them (see [ULTRAMULTI](#ultramulti)).
 
 To avoid clashes between standalone modes, protect all your static variables with a specific namespace. See how it is done in the existing standalone modes.
 
@@ -167,9 +169,13 @@ If your mode is using one of the unique features of the RDV4, add it to the prop
 STANDALONE_MODES_REQ_SMARTCARD :=
 STANDALONE_MODES_REQ_FLASH :=
 STANDALONE_MODES_REQ_BT :=
+STANDALONE_MODES_REQ_PM5 :=
 ```
 
 Please respect alphabetic order!
+
+The CMake build reads these lists from `Makefile.hal`, so there is no list to update for it.
+A mode whose source is `<mode name in lowercase>.c` needs nothing else for CMake.
 
 ## Update MAKEFILE.INC
 ^[Top](#top)
@@ -189,6 +195,29 @@ endif
 ```
 
 Please respect alphabetic order!
+
+If your mode needs more source files than its own, list them in a `STANDALONE_EXTRA_SRC_<MODE>` line at the top of `Makefile.inc`, and use it in your block.
+ULTRAMULTI and the CMake build take the extra files from there:
+
+```
+STANDALONE_EXTRA_SRC_LF_FOO = foo_helper.c
+
+# WITH_STANDALONE_LF_FOO
+ifneq (,$(findstring WITH_STANDALONE_LF_FOO,$(APP_CFLAGS)))
+    SRC_STANDALONE = lf_foo.c $(STANDALONE_EXTRA_SRC_LF_FOO)
+endif
+```
+
+## ULTRAMULTI
+^[Top](#top)
+
+On PM5, `STANDALONE=ULTRAMULTI` links every mode of `STANDALONE_MODES` into one image, so your mode is included automatically. For that to work:
+
+- Define `RunMod` and `ModInfo` exactly as `void RunMod(void)` and `void ModInfo(void)`. The build renames them for each mode.
+- Make every other function and variable `static`. Two modes with the same global name build fine on their own but fail to link together.
+- The first line printed by your `ModInfo()` is your mode's description in `hw standalone list`.
+
+Build `make PLATFORM=PM5 STANDALONE=ULTRAMULTI` to check your mode links with all the others.
 
 ## Adding identification string of your mode
 ^[Top](#top)

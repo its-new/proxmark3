@@ -121,56 +121,86 @@
 | GDB_GATEWAY     | Read-only GDB server over USB CDC      |
 |                 | (PM5)                                  |
 +----------------------------------------------------------+
+| ULTRAMULTI      | PM5 only - Allow use of all standalone |
+| (PM5 only)      | modes preselect one via the client     |
++----------------------------------------------------------+
 ]]
 
-# Default standalone if no standalone specified
-set(DEFAULT_STANDALONE LF_SAMYRUN)
+# The lists of standalone modes, and of the modes needing flash, smartcard, BT or PM5,
+# are read from Makefile.hal, so a mode is registered in one place for both builds.
+# Reads 'NAME := ...', 'NAME += ...', 'NAME ?= ...' and 'NAME=...' lines of a Makefile
+# into the list 'out'.
+function(pm3_read_make_list makefile name out)
+    file(STRINGS "${makefile}" lines REGEX "^${name}[ \t]*[:+?]?=")
+    set(result)
+    foreach (line IN LISTS lines)
+        string(REGEX MATCH "^${name}[ \t]*([:+?]?)=(.*)$" _ "${line}")
+        set(op "${CMAKE_MATCH_1}")
+        string(STRIP "${CMAKE_MATCH_2}" value)
+        string(REGEX REPLACE "[ \t]+" ";" value "${value}")
+        if ("${op}" STREQUAL "+")
+            list(APPEND result ${value})
+        else ()
+            set(result ${value})
+        endif ()
+    endforeach ()
+    set(${out} ${result} PARENT_SCOPE)
+endfunction()
+
+set(STANDALONE_MAKEFILE_HAL ${CMAKE_CURRENT_LIST_DIR}/Makefile.hal)
+# re-run cmake when Makefile.hal changes
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${STANDALONE_MAKEFILE_HAL})
+
+# Default standalone if no standalone specified (can be set with -DDEFAULT_STANDALONE=...)
+if (NOT DEFINED DEFAULT_STANDALONE)
+    pm3_read_make_list(${STANDALONE_MAKEFILE_HAL} DEFAULT_STANDALONE DEFAULT_STANDALONE)
+endif ()
 # (you can set explicitly STANDALONE= to disable standalone modes)
 if (NOT DEFINED STANDALONE)
     set(STANDALONE ${DEFAULT_STANDALONE})
 endif ()
 set(STANDALONE_REQ_DEFS)
 
-# List of all standalone modes, and which ones require bluetooth, smartcard or flash.
-# (for now, we only support one standalone mode at a time)
-set(STANDALONE_MODES
-    LF_SKELETON LF_EM4100EMUL LF_EM4100RSWB LF_EM4100RSWW LF_EM4100RWC
-    LF_HIDBRUTE LF_HIDFCBRUTE LF_ICEHID LF_MULTIHID LF_NEDAP_SIM LF_NEXID
-    LF_PROXBRUTE LF_PROX2BRUTE LF_SAMYRUN LF_THAREXDE
-    HF_14ASNIFF HF_14BSNIFF HF_15SNIFF HF_15SIM
-    HF_AVEFUL HF_BOG HF_CARDHOPPER HF_COLIN HF_CRAFTBYTE HF_ICECLASS
-    HF_LEGIC HF_LEGIC_RDV4 HF_LEGICSIM HF_MATTYRUN HF_MFCSIM HF_MSDSAL HF_REBLAY
-    HF_ST25_TEAROFF HF_TCPRST HF_TMUDFORD HF_UNISNIFF HF_YOUNG HF_EMVPNG DANKARMULTI GDB_GATEWAY)
-# List of modes that require bluetooth
-set(STANDALONE_MODES_REQ_BT HF_CARDHOPPER HF_REBLAY)
-# List of modes that require smartcard
-set(STANDALONE_MODES_REQ_SMARTCARD)
-# List of modes that require flash
-set(STANDALONE_MODES_REQ_FLASH
-    LF_HIDFCBRUTE LF_ICEHID LF_NEXID LF_THAREXDE HF_BOG HF_COLIN
-    HF_ICECLASS HF_LEGIC_RDV4 HF_LEGICSIM HF_MFCSIM)
+# List of all standalone modes, and which ones require bluetooth, smartcard, flash or PM5.
+pm3_read_make_list(${STANDALONE_MAKEFILE_HAL} STANDALONE_MODES STANDALONE_MODES)
+pm3_read_make_list(${STANDALONE_MAKEFILE_HAL} STANDALONE_MODES_REQ_BT STANDALONE_MODES_REQ_BT)
+pm3_read_make_list(${STANDALONE_MAKEFILE_HAL} STANDALONE_MODES_REQ_SMARTCARD STANDALONE_MODES_REQ_SMARTCARD)
+pm3_read_make_list(${STANDALONE_MAKEFILE_HAL} STANDALONE_MODES_REQ_FLASH STANDALONE_MODES_REQ_FLASH)
+pm3_read_make_list(${STANDALONE_MAKEFILE_HAL} STANDALONE_MODES_REQ_PM5 STANDALONE_MODES_REQ_PM5)
+# ULTRAMULTI builds in every mode except these, can be set with -DSTANDALONE_ULTRAMULTI_IGNORE="A;B"
+if (NOT DEFINED STANDALONE_ULTRAMULTI_IGNORE)
+    pm3_read_make_list(${STANDALONE_MAKEFILE_HAL} STANDALONE_ULTRAMULTI_IGNORE STANDALONE_ULTRAMULTI_IGNORE)
+endif ()
+
+if (NOT STANDALONE_MODES)
+    message(FATAL_ERROR "No standalone modes found in ${STANDALONE_MAKEFILE_HAL}")
+endif ()
 
 message(STATUS "STANDALONE = ${STANDALONE}")
 message(STATUS "STANDALONE_MODES = ${STANDALONE_MODES}")
 
 # Check if the specified standalone mode is valid, and set the corresponding definitions.
-#  'MATCHES' is used to check if the specified standalone mode is in the list of valid modes.
-if (DEFINED STANDALONE)
-    if ("${STANDALONE_MODES}" MATCHES "${STANDALONE}")
-        string(TOUPPER ${STANDALONE} STANDALONE_UPPER)
+#  Exact list matches: a substring match would take HF_LEGIC for HF_LEGIC_RDV4.
+if (DEFINED STANDALONE AND NOT "${STANDALONE}" STREQUAL "")
+    string(TOUPPER ${STANDALONE} STANDALONE_UPPER)
+    if (STANDALONE_UPPER IN_LIST STANDALONE_MODES)
         set(STANDALONE_PLATFORM_DEFS ${STANDALONE_PLATFORM_DEFS} "-DWITH_STANDALONE_${STANDALONE_UPPER}")
         # Required for SmartCard, set '-DWITH_SMARTCARD'
-        if ("${STANDALONE_MODES_REQ_SMARTCARD}" MATCHES "${STANDALONE}")
+        if (STANDALONE_UPPER IN_LIST STANDALONE_MODES_REQ_SMARTCARD)
             set(STANDALONE_REQ_DEFS ${STANDALONE_REQ_DEFS} -DWITH_SMARTCARD)
         endif ()
         # Required for Flash, set '-DWITH_FLASH'
-        if ("${STANDALONE_MODES_REQ_FLASH}" MATCHES "${STANDALONE}")
+        if (STANDALONE_UPPER IN_LIST STANDALONE_MODES_REQ_FLASH)
             set(STANDALONE_REQ_DEFS ${STANDALONE_REQ_DEFS} -DWITH_FLASH)
         endif ()
         # Required for Bluetooth, set '-DWITH_FPC_USART_HOST'
         # (we use USART host for bluetooth communication in standalone modes)
-        if ("${STANDALONE_MODES_REQ_BT}" MATCHES "${STANDALONE}")
+        if (STANDALONE_UPPER IN_LIST STANDALONE_MODES_REQ_BT)
             set(STANDALONE_REQ_DEFS ${STANDALONE_REQ_DEFS} -DWITH_FPC_USART_HOST)
+        endif ()
+        # PM5 only, set '-DPM5'
+        if (STANDALONE_UPPER IN_LIST STANDALONE_MODES_REQ_PM5)
+            set(STANDALONE_REQ_DEFS ${STANDALONE_REQ_DEFS} -DPM5)
         endif ()
     else ()
         message(FATAL_ERROR "Invalid STANDALONE: ${STANDALONE}. ${KNOWN_DEFINITIONS}")
@@ -186,3 +216,6 @@ endif ()
 # STANDALONE_MODES_REQ_BT        -> List of standalone modes that require bluetooth (for error checking)
 # STANDALONE_MODES_REQ_SMARTCARD -> List of standalone modes that require smartcard (for error checking)
 # STANDALONE_MODES_REQ_FLASH     -> List of standalone modes that require flash (for error checking)
+# STANDALONE_MODES_REQ_PM5       -> List of standalone modes that require PM5 (for error checking)
+# STANDALONE_ULTRAMULTI_IGNORE   -> Modes ULTRAMULTI leaves out (see StandAloneSource.cmake)
+# DEFAULT_STANDALONE             -> The mode ULTRAMULTI runs until another is selected

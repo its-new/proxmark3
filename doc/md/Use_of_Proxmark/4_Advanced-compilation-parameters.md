@@ -160,6 +160,7 @@ Here are the supported values you can assign to `STANDALONE` in `Makefile.platfo
 | HF_YOUNG         | Mifare sniff/simulation - Craig Young
 | HF_EMVPNG        | EMV Read and emulation - Davi Mikael (Penegui)
 | DANKARMULTI      | Standalone mode that bakes together multiple other standalone modes. - dankar
+| ULTRAMULTI       | PM5 only - Allow use of all standalone modes preselect one via the client - BoomCoder
 
 By default `STANDALONE=LF_SAMYRUN`.
 

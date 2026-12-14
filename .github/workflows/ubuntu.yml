@@ -106,6 +106,42 @@ jobs:
       - name: Test
         run: make check
 
+  # Test build only, nothing is uploaded or released.
+  # ULTRAMULTI links every standalone mode into one PM5 image, which catches what
+  # single-mode builds cannot: two modes defining the same global name, a mode's
+  # extra sources not listed in STANDALONE_EXTRA_SRC_<MODE>, and PM5 build breakage.
+  ubuntu-make-pm5-ultramulti:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Use the faster Ubuntu archive even when Azure is the only mirror.
+      - name: Update apt repos
+        run: |
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/apt-mirrors.txt
+          fi
+          # some 26.04 AWS runners ship an empty ubuntu.sources (actions/runner-images#15501)
+          if [ ! -s /etc/apt/sources.list.d/ubuntu.sources ]; then
+            . /etc/os-release
+            printf 'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: %s %s-updates %s-backports %s-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+              $VERSION_CODENAME $VERSION_CODENAME $VERSION_CODENAME $VERSION_CODENAME \
+              | sudo tee /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          sudo apt-get update
+
+      - name: Install dependencies
+        run: sudo apt-get install -yqq make build-essential ca-certificates gcc-arm-none-eabi libnewlib-dev
+
+      - name: make clean
+        run: make clean
+
+      - name: Build PM5 firmware with all standalone modes
+        env:
+          V: 1
+        run: make -j$((`nproc` + 1)) PLATFORM=PM5 STANDALONE=ULTRAMULTI fullimage
+
   ubuntu-cmake:
     runs-on: ubuntu-latest
 

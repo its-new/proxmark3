@@ -3,6 +3,8 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+- Added standalone mode `ULTRAMULTI` - PM5 only, all standalone modes built in, choose one with `hw standalone list` / `hw standalone select -m <name>` (@its-new)
+- Changed CMake firmware build - standalone mode lists are read from `Makefile.hal`, fixes `HF_LEGIC` on platforms without flash and the `HF_DOEGOX_*` modes (@its-new)
 - Changed Windows documentation from the archived ProxSpace to ProxSpace2 (@antiklesys)
 - Added `hf felica seacauth2` - SEAC Authentication2 (@iceman1001)
 - Added `hf felica seacraw` - sends raw SEAC frames in one field (@iceman1001)

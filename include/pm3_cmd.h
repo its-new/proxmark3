@@ -705,6 +705,37 @@ typedef struct {
 } PACKED standalone_t;
 PM3_STATIC_ASSERT(sizeof(standalone_t) == 12, standalone_t);
 
+// For CMD_STANDALONE_CFG (ULTRAMULTI standalone, PM5 only)
+// Firmware without ULTRAMULTI replies PM3_ENOTIMPL.
+#define STANDALONE_CFG_INFO     0   // selected mode, count, stored choice
+#define STANDALONE_CFG_ENTRY    1   // mode at 'index': name and description
+#define STANDALONE_CFG_SELECT   2   // select and store mode 'name', PM3_EINVARG if not built in
+
+#define STANDALONE_CFG_NAME_LEN 32
+#define STANDALONE_CFG_DESC_LEN 160
+
+typedef struct {
+    uint8_t op;                             // STANDALONE_CFG_*
+    uint8_t index;                          // ENTRY
+    char name[STANDALONE_CFG_NAME_LEN];     // SELECT, NUL terminated, case-insensitive
+} PACKED standalone_cfg_req_t;
+PM3_STATIC_ASSERT(sizeof(standalone_cfg_req_t) == 34, standalone_cfg_req_t);
+
+#define STANDALONE_CFG_F_STORED         0x01    // a choice is stored in flash
+#define STANDALONE_CFG_F_STORED_MISSING 0x02    // the stored choice is not in this firmware, the default is used
+#define STANDALONE_CFG_F_SAVE_FAILED    0x04    // SELECT: could not be stored, applies until power off
+#define STANDALONE_CFG_F_DEFAULT        0x08    // ENTRY: this mode is the default
+
+typedef struct {
+    uint8_t count;                          // modes built in
+    uint8_t index;                          // ENTRY: the entry, INFO/SELECT: the selected mode
+    uint8_t selected;                       // the selected mode
+    uint8_t flags;                          // STANDALONE_CFG_F_*
+    char name[STANDALONE_CFG_NAME_LEN];     // ENTRY: its name, INFO/SELECT: the selected mode
+    char extra[STANDALONE_CFG_DESC_LEN];    // ENTRY: its description, INFO: the stored name, if any
+} PACKED standalone_cfg_resp_t;
+PM3_STATIC_ASSERT(sizeof(standalone_cfg_resp_t) == 196, standalone_cfg_resp_t);
+
 // For CMD_FPGA_BITSTREAM_CONFIG_START
 typedef struct {
     uint8_t sram_mode;
@@ -1413,6 +1444,7 @@ typedef struct {
 #define CMD_BREAK_LOOP 0x0118
 #define CMD_SET_TEAROFF 0x0119
 #define CMD_SET_HF_FIELD_TIMEOUT 0x011A
+#define CMD_STANDALONE_CFG 0x011B
 #define CMD_GET_DBGMODE 0x0120
 
 // RDV40, Flash memory operations

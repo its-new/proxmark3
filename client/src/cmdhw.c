@@ -881,12 +881,181 @@ static int CmdSetMux(const char *Cmd) {
     return PM3_SUCCESS;
 }
 
-static int CmdStandalone(const char *Cmd) {
+// ULTRAMULTI standalone (PM5): one CMD_STANDALONE_CFG round trip.
+// Returns the device status, or PM3_ETIMEOUT.
+static int standalone_cfg_request(uint8_t op, uint8_t index, const char *name, standalone_cfg_resp_t *out, uint32_t timeout_ms) {
+    standalone_cfg_req_t req;
+    memset(&req, 0, sizeof(req));
+    req.op = op;
+    req.index = index;
+    if (name != NULL) {
+        strncpy(req.name, name, sizeof(req.name) - 1);
+    }
+
+    clearCommandBuffer();
+    SendCommandNG(CMD_STANDALONE_CFG, (uint8_t *)&req, sizeof(req));
+    PacketResponseNG resp;
+    if (WaitForResponseTimeout(CMD_STANDALONE_CFG, &resp, timeout_ms) == false) {
+        PrintAndLogEx(WARNING, "timeout while waiting for reply");
+        return PM3_ETIMEOUT;
+    }
+    if (resp.status == PM3_SUCCESS) {
+        if (resp.length != sizeof(standalone_cfg_resp_t)) {
+            PrintAndLogEx(WARNING, "unexpected reply length %u", resp.length);
+            return PM3_ESOFT;
+        }
+        memcpy(out, resp.data.asBytes, sizeof(standalone_cfg_resp_t));
+        out->name[sizeof(out->name) - 1] = '\0';
+        out->extra[sizeof(out->extra) - 1] = '\0';
+    }
+    return resp.status;
+}
+
+static void standalone_cfg_not_supported(void) {
+    PrintAndLogEx(WARNING, "This firmware has a single standalone mode, see " _YELLOW_("`hw version`"));
+    PrintAndLogEx(HINT, "Hint: build PM5 firmware with " _YELLOW_("STANDALONE=ULTRAMULTI") " to choose between all modes");
+}
+
+static int CmdStandaloneList(const char *Cmd) {
+    CLIParserContext *ctx;
+    CLIParserInit(&ctx, "hw standalone list",
+                  "List the standalone modes built into the firmware (ULTRAMULTI firmware, PM5 only).\n"
+                  "The selected mode runs when the button is held, or with `hw standalone`.",
+                  "hw standalone list"
+                 );
+    void *argtable[] = {
+        arg_param_begin,
+        arg_param_end
+    };
+    CLIExecWithReturn(ctx, Cmd, argtable, true);
+    CLIParserFree(ctx);
+
+    standalone_cfg_resp_t info;
+    int res = standalone_cfg_request(STANDALONE_CFG_INFO, 0, NULL, &info, 1000);
+    if (res == PM3_ENOTIMPL) {
+        standalone_cfg_not_supported();
+        return res;
+    }
+    if (res != PM3_SUCCESS) {
+        return res;
+    }
+
+    PrintAndLogEx(NORMAL, "");
+    PrintAndLogEx(INFO, "--- " _CYAN_("Standalone modes") " ---------------------------");
+    for (uint8_t i = 0; i < info.count; i++) {
+        standalone_cfg_resp_t e;
+        res = standalone_cfg_request(STANDALONE_CFG_ENTRY, i, NULL, &e, 1000);
+        if (res != PM3_SUCCESS) {
+            PrintAndLogEx(WARNING, "failed to read mode %u", i);
+            return res;
+        }
+        bool selected = (i == info.selected);
+        bool is_default = (e.flags & STANDALONE_CFG_F_DEFAULT);
+        PrintAndLogEx(INFO, " %s %-17s %s%s",
+                      selected ? _GREEN_("*") : " ",
+                      e.name,
+                      e.extra,
+                      is_default ? " " _YELLOW_("(default)") : ""
+                     );
+    }
+    PrintAndLogEx(NORMAL, "");
+    PrintAndLogEx(INFO, "%u modes, selected: " _GREEN_("%s"), info.count, info.name);
+    PrintAndLogEx(HINT, "Hint: change with " _YELLOW_("`hw standalone select -m <name>`"));
+    PrintAndLogEx(NORMAL, "");
+    return PM3_SUCCESS;
+}
+
+static int CmdStandaloneSelect(const char *Cmd) {
+    CLIParserContext *ctx;
+    CLIParserInit(&ctx, "hw standalone select",
+                  "Show or choose the standalone mode that runs when the button is held, or with `hw standalone`.\n"
+                  "The choice is stored on the device and survives power cycles (ULTRAMULTI firmware, PM5 only).\n"
+                  "Mode names are not case sensitive, see `hw standalone list`.",
+                  "hw standalone select                  -> show the selected mode\n"
+                  "hw standalone select -m hf_mattyrun   -> select HF_MATTYRUN"
+                 );
+    void *argtable[] = {
+        arg_param_begin,
+        arg_str0("m", "mode", "<name>", "mode to select, see `hw standalone list`"),
+        arg_param_end
+    };
+    CLIExecWithReturn(ctx, Cmd, argtable, true);
+    char name[STANDALONE_CFG_NAME_LEN] = {0};
+    int nlen = 0;
+    CLIParamStrToBuf(arg_get_str(ctx, 1), (uint8_t *)name, sizeof(name) - 1, &nlen);
+    CLIParserFree(ctx);
+
+    standalone_cfg_resp_t r;
+    int res;
+
+    if (nlen == 0) {
+        res = standalone_cfg_request(STANDALONE_CFG_INFO, 0, NULL, &r, 1000);
+        if (res == PM3_ENOTIMPL) {
+            standalone_cfg_not_supported();
+            return res;
+        }
+        if (res != PM3_SUCCESS) {
+            return res;
+        }
+        PrintAndLogEx(INFO, "Selected standalone mode: " _GREEN_("%s"), r.name);
+        if (r.flags & STANDALONE_CFG_F_STORED_MISSING) {
+            PrintAndLogEx(WARNING, "Stored mode " _YELLOW_("%s") " is not in this firmware, the default is used", r.extra);
+        } else if ((r.flags & STANDALONE_CFG_F_STORED) == 0) {
+            PrintAndLogEx(INFO, "Nothing stored on the device, this is the default");
+        }
+        return PM3_SUCCESS;
+    }
+
+    res = standalone_cfg_request(STANDALONE_CFG_SELECT, 0, name, &r, 3000);
+    if (res == PM3_ENOTIMPL) {
+        standalone_cfg_not_supported();
+        return res;
+    }
+    if (res == PM3_EINVARG) {
+        PrintAndLogEx(FAILED, "Unknown standalone mode " _RED_("%s") ", see " _YELLOW_("`hw standalone list`"), name);
+        return res;
+    }
+    if (res != PM3_SUCCESS) {
+        return res;
+    }
+    PrintAndLogEx(SUCCESS, "Selected standalone mode: " _GREEN_("%s"), r.name);
+    if (r.flags & STANDALONE_CFG_F_SAVE_FAILED) {
+        PrintAndLogEx(WARNING, "Could not store it on the device, it applies until power off");
+    } else {
+        PrintAndLogEx(INFO, "Stored on the device, hold the button or use " _YELLOW_("`hw standalone`") " to run it");
+    }
+    return PM3_SUCCESS;
+}
+
+// `hw standalone` is a command group (list, select) that also runs the selected
+// standalone mode when given no subcommand: nothing, or only options (-a, -b, -h).
+static int CmdStandaloneHelp(const char *Cmd);
+
+static command_t CommandTableStandalone[] = {
+    {"-----------", CmdStandaloneHelp,   AlwaysAvailable, "----------------------- " _CYAN_("General") " -----------------------"},
+    {"help",        CmdStandaloneHelp,   AlwaysAvailable, "This help"},
+    {"-----------", CmdStandaloneHelp,   AlwaysAvailable, "----------------------- " _CYAN_("ULTRAMULTI (PM5)") " -----------------------"},
+    {"list",        CmdStandaloneList,   IfPm3Present,    "List the standalone modes in the firmware"},
+    {"select",      CmdStandaloneSelect, IfPm3Present,    "Show or choose the standalone mode to run"},
+    {NULL, NULL, NULL, NULL}
+};
+
+static int CmdStandaloneHelp(const char *Cmd) {
+    (void)Cmd; // Cmd is not used so far
+    CmdsHelp(CommandTableStandalone);
+    return PM3_SUCCESS;
+}
+
+static int CmdStandaloneRun(const char *Cmd) {
     CLIParserContext *ctx;
     CLIParserInit(&ctx, "hw standalone",
-                  "Start standalone mode",
-                  "hw standalone       -> start \n"
-                  "hw standalone -a 1  -> start and send arg 1"
+                  "Start standalone mode.\n"
+                  "With ULTRAMULTI firmware (PM5), `list` shows the modes and `select` chooses which one runs.",
+                  "hw standalone                      -> start \n"
+                  "hw standalone -a 1                 -> start and send arg 1\n"
+                  "hw standalone list                 -> list the modes (ULTRAMULTI firmware)\n"
+                  "hw standalone select               -> show the selected mode (ULTRAMULTI firmware)\n"
+                  "hw standalone select -m <name>     -> choose the mode (ULTRAMULTI firmware)"
                  );
 
     void *argtable[] = {
@@ -910,6 +1079,34 @@ static int CmdStandalone(const char *Cmd) {
     clearCommandBuffer();
     SendCommandNG(CMD_STANDALONE, (uint8_t *)&packet, sizeof(packet));
     return PM3_SUCCESS;
+}
+
+static int CmdStandalone(const char *Cmd) {
+    const char *p = Cmd;
+    while (*p == ' ') {
+        p++;
+    }
+
+    // a subcommand, or the internal words of the command tree walks (docs, completion)
+    if (*p != '\0' && *p != '-') {
+        clearCommandBuffer();
+        return CmdsParse(CommandTableStandalone, Cmd);
+    }
+
+    // a group is always entered, so check like CmdsParse does for a command,
+    // help aside
+    bool request_help = (strcmp(p, "-h") == 0) || (strcmp(p, "--help") == 0);
+    if (request_help) {
+        // as a command: its usage, options and examples; as a group: its subcommands
+        CmdStandaloneRun(Cmd);
+        CmdsHelp(CommandTableStandalone);
+        return PM3_SUCCESS;
+    }
+    if (IfPm3Present() == false) {
+        PrintAndLogEx(WARNING, "This command is " _YELLOW_("not available") " in this mode");
+        return PM3_ENOTIMPL;
+    }
+    return CmdStandaloneRun(Cmd);
 }
 
 static int CmdDecay(const char *Cmd) {
@@ -1756,7 +1953,7 @@ static command_t CommandTable[] = {
     {"setlfdivisor", CmdSetDivisor, IfPm3Lf, "Drive LF antenna at 12MHz / (divisor + 1)"},
     {"sethfthresh", CmdSetHFThreshold, IfPm3Iso14443a, "Set thresholds in HF/14a mode"},
     {"setmux", CmdSetMux, IfPm3Present, "Set the ADC mux to a specific value"},
-    {"standalone", CmdStandalone, IfPm3Present, "Start installed standalone mode on device"},
+    {"standalone", CmdStandalone, AlwaysAvailable, "{ Start or configure the standalone mode on device }"},
     {"tia", CmdTia, IfPm3Present, "Trigger a Timing Interval Acquisition to re-adjust the RealTimeCounter divider"},
     {"tune", CmdTune, IfPm3Lf, "Measure tuning of device antenna"},
     {"decay", CmdDecay, IfPm3Present, "Measure HF antenna decay after field-off"},

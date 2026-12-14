@@ -72,7 +72,7 @@ static void DownloadLogInstructions(void) {
     Dbprintf("[=] " _YELLOW_("3.") " cat "LF_HIDCOLLECT_LOGFILE);
 }
 
-bool log_exists;
+static bool log_exists;
 
 static void append(uint8_t *entry, size_t entry_len) {
 

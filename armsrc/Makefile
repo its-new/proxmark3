@@ -315,6 +315,24 @@ NOLTOOBJ = $(ARMOBJ) $(VERSIONOBJ) $(OBJDIR)/string.o
 CROSS_CFLAGS += $(if $(filter $@,$(NOLTOOBJ)),-fno-lto,-flto=auto)
 CROSS_LDFLAGS += -flto=auto -Os -mthumb -mthumb-interwork -fno-builtin -fno-common -ffunction-sections -fdata-sections
 
+# ULTRAMULTI standalone: every included mode defines RunMod/ModInfo, so each
+# mode object gets them renamed to RunMod_<file>/ModInfo_<file>, chosen per object through $@.
+# ultramulti.c includes the generated mode table from $(OBJDIR).
+ifneq (,$(ULTRAMULTI_MODES))
+ULTRAMULTI_MODE_OBJ = $(patsubst %.c,$(OBJDIR)/%.o,$(ULTRAMULTI_MODE_SRC))
+CROSS_CFLAGS += $(if $(filter $@,$(ULTRAMULTI_MODE_OBJ)),-DRunMod=RunMod_$(basename $(notdir $@)) -DModInfo=ModInfo_$(basename $(notdir $@)))
+CROSS_CFLAGS += $(if $(filter $@,$(OBJDIR)/ultramulti.o),-I$(OBJDIR))
+
+# Regenerated on every build (the mode list can change through make variables alone),
+# but only replaced when its content changes, so nothing rebuilds needlessly.
+$(OBJDIR)/ultramulti_modes.h: .FORCE
+	$(Q)$(MKDIR) $(OBJDIR)
+	$(Q)sh Standalone/ultramulti_gen.sh Standalone "$(DEFAULT_STANDALONE)" $(ULTRAMULTI_MODES) > $@.tmp
+	$(Q)if cmp -s $@.tmp $@; then rm -f $@.tmp; else echo "[-] GEN $@"; mv -f $@.tmp $@; fi
+
+$(OBJDIR)/ultramulti.o: $(OBJDIR)/ultramulti_modes.h
+endif
+
 INSTALLFW = $(OBJDIR)/fullimage.elf
 ifneq (,$(FWTAG))
     INSTALLFWTAG = $(notdir $(INSTALLFW:%.elf=%-$(FWTAG).elf))
@@ -432,6 +450,7 @@ clean:
 	$(Q)$(RM) $(OBJDIR)$(PATHSEP)*.d
 	$(Q)$(RM) $(OBJDIR)$(PATHSEP)*.z
 	$(Q)$(RM) $(OBJDIR)$(PATHSEP)*.bin
+	$(Q)$(RM) $(OBJDIR)$(PATHSEP)ultramulti_modes.h
 	$(Q)$(RM) version_pm3.c version.c fpga_version_info.c
 
 install: all

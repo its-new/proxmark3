@@ -23,6 +23,7 @@
 *.z
 *.gz
 *.Td
+armsrc/obj/ultramulti_modes.h
 *.DS_Store
 *.exe
 *.dsym

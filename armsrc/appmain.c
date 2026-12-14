@@ -85,6 +85,9 @@
 #include "emvsim.h"
 #include "pcf7931.h"
 #include "Standalone/standalone.h"
+#ifdef WITH_STANDALONE_ULTRAMULTI
+#include "Standalone/ultramulti.h"
+#endif
 #include "util.h"
 #include "ticks_apis.h"
 #include "commonutil.h"
@@ -4471,6 +4474,14 @@ static void PacketReceived(PacketCommandNG *packet) {
 #else
             Dbprintf("Chip is not AT91SAM7S, TIA is " _RED_("unsupported"));
             reply_ng(CMD_TIA, PM3_EDEVNOTSUPP, NULL, 0);
+#endif
+            break;
+        }
+        case CMD_STANDALONE_CFG: {
+#ifdef WITH_STANDALONE_ULTRAMULTI
+            ultramulti_cfg(packet->data.asBytes, packet->length);
+#else
+            reply_ng(CMD_STANDALONE_CFG, PM3_ENOTIMPL, NULL, 0);
 #endif
             break;
         }
